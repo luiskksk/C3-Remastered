@@ -1,0 +1,1 @@
+{"name":"c3-remastered","private":true,"type":"module","scripts":{"check":"node --check js/app.js"}}
