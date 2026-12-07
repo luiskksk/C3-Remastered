@@ -18,7 +18,28 @@ $("#forgot-password").onclick=async()=>{let email=$("#auth-form [name=email]").v
 $("#sign-out").onclick=()=>signOut(auth);
 $("#profile-form").onsubmit=async e=>{e.preventDefault();let nome=$("#profile-name").value.trim(),m=$("#profile-message");if(nome.length<2){m.textContent="Informe um nome válido.";return}try{await updateProfile(user,{displayName:nome});await updateDoc(doc(db,"usuarios",user.uid),{nome,foto:user.photoURL||""});$("#member-name").textContent="Conectado como "+nome;m.textContent="Perfil atualizado."}catch(x){m.textContent="Não foi possível atualizar o perfil."}};
 function listenUserData(u){onSnapshot(query(collection(db,"reservas"),where("uid","==",u.uid)),snap=>{$("#my-reservations").textContent=snap.empty?"Nenhuma reserva registrada.":snap.docs.map(d=>{let x=d.data();return [x.data,x.horario,x.pessoas,x.status].join(" · ")}).join(" | ")});onSnapshot(query(collection(db,"pedidos"),where("uid","==",u.uid)),snap=>{$("#my-orders").innerHTML=snap.empty?"Nenhum pedido registrado.":snap.docs.map(d=>{let x=d.data();return'<div class="order-line">'+(x.itens||[]).map(i=>i.nome+" × "+i.quantidade).join(", ")+'<br><b>'+money(x.total||0)+'</b> · '+(x.status||"pendente")+'</div>'}).join("")})}
-function listenAdmin(){for(const [col,id,fields]of [["reservas","admin-reservas",["nome","data","horario","status"]],["pedidos","admin-pedidos",["uid","total","status"]],["mensagens","admin-mensagens",["nome","assunto","mensagem"]]]){onSnapshot(collection(db,col),s=>{$("#"+id).innerHTML=s.empty?"Sem registros.":s.docs.slice(0,20).map(d=>{let x=d.data();return'<div class="admin-line">'+fields.map(k=>String(x[k]??"")).join(" · ")+'</div>'}).join("")},e=>{$("#"+id).textContent="Acesso não permitido pelas regras do Firestore."})}}
+function safe(value){return String(value??"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#39;")}
+function listenAdmin(){
+ const configs=[
+  {col:"reservas",id:"admin-reservas",label:x=>[x.nome,x.data,x.horario,x.status].join(" · "),action:"Confirmar",change:{status:"confirmada"},test:x=>x.status!=="confirmada"},
+  {col:"pedidos",id:"admin-pedidos",label:x=>[(x.cliente&&x.cliente.nome)||x.uid,money(x.total||0),x.status].join(" · "),action:"Concluir",change:{status:"concluido"},test:x=>x.status!=="concluido"},
+  {col:"mensagens",id:"admin-mensagens",label:x=>[x.nome,x.assunto,x.mensagem].join(" · "),action:"Marcar lida",change:{lida:true},test:x=>!x.lida}
+ ];
+ for(const c of configs){
+  onSnapshot(collection(db,c.col),snap=>{
+   const target=$("#"+c.id);
+   target.innerHTML=snap.empty?"Sem registros.":snap.docs.slice(0,30).map(d=>{
+    const data=d.data(),button=c.test(data)?'<button class="admin-action" data-col="'+c.col+'" data-id="'+d.id+'">'+c.action+'</button>':"";
+    return '<div class="admin-line"><span>'+safe(c.label(data))+'</span>'+button+'</div>';
+   }).join("");
+   target.querySelectorAll(".admin-action").forEach(button=>button.onclick=async()=>{
+    button.disabled=true;
+    try{await updateDoc(doc(db,c.col,button.dataset.id),c.change);toast("Registro atualizado.")}
+    catch(error){button.disabled=false;toast("Não foi possível atualizar.")}
+   });
+  },error=>{$("#"+c.id).textContent="Acesso não permitido pelas regras do Firestore."});
+ }
+}
 onAuthStateChanged(auth,async u=>{user=u;let yes=!!u;$("#account-open").textContent=yes?(u.displayName||"Minha conta"):"Minha conta ↗";["#auth-form","#google-login","#forgot-password"].forEach(s=>$(s).classList.toggle("hidden",yes));$("#member-area").classList.toggle("hidden",!yes);$("#auth-title").classList.toggle("hidden",yes);$(".auth-tabs").classList.toggle("hidden",yes);if(yes){$("#member-name").textContent="Conectado como "+(u.displayName||u.email);$("#profile-name").value=u.displayName||"";listenUserData(u);try{let snap=await getDoc(doc(db,"usuarios",u.uid));if(snap.exists()&&snap.data().admin===true){$("#admin-panel").classList.remove("hidden");listenAdmin()}}catch(e){console.warn(e)}}else setMode("login")});
 function renderCart(){let b=$("#cart-items");$("#cart-count").textContent=String(cart.reduce((s,x)=>s+x.qty,0)).padStart(2,"0");$("#cart-total").textContent=money(cart.reduce((s,x)=>s+x.price*x.qty,0));b.innerHTML=cart.length?cart.map((x,i)=>'<div class="cart-row"><div>'+x.name+'<small>'+x.qty+' × '+money(x.price)+'</small></div><button data-remove="'+i+'">REMOVER ×</button></div>').join():'<p class="muted">Seu carrinho está vazio.</p>';$$("[data-remove]").forEach(b=>b.onclick=()=>{cart.splice(+b.dataset.remove,1);renderCart()})}
 function showCart(){renderCart();$("#cart-drawer").classList.add("open");$("#drawer-backdrop").classList.add("open");document.body.classList.add("lock")}function hideCart(){$("#cart-drawer").classList.remove("open");$("#drawer-backdrop").classList.remove("open");document.body.classList.remove("lock")}
